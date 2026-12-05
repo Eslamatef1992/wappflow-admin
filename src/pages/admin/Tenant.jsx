@@ -7,6 +7,7 @@ import { Icon } from '../../components/icons.jsx';
 import { date, dateTime, money, num } from '../../lib/format.js';
 import { useT } from '../../lib/i18n.jsx';
 import ResetPassword from './ResetPassword.jsx';
+import PaymentLink from './PaymentLink.jsx';
 
 export default function Tenant() {
   const tr = useT();
@@ -19,6 +20,7 @@ export default function Tenant() {
   const [form, setForm] = useState({});
   const [run, busy] = useAction();
   const [resetUser, setResetUser] = useState(null);
+  const [payLink, setPayLink] = useState(null); // { invoice } or {} for a new link
   if (!data || !plans.data) return <Loading />;
   const { tenant: t, users, numbers, subscription: sub, invoices, usage } = data;
   const plan = plans.data.find((p) => p.id === t.plan_id);
@@ -45,6 +47,7 @@ export default function Tenant() {
         subtitle={<span className="flex items-center gap-2"><StatusBadge status={t.status} /><span>{tr('{plan} · joined {date}', { plan: plan?.name || '', date: date(t.created_at) })}</span></span>}
         actions={<>
           <Button icon="shield" loading={busy} onClick={() => run(async () => { const r = await post(`/api/admin/tenants/${id}/impersonate`); impersonate(r.token); })}>{tr('Open as owner')}</Button>
+          <Button icon="link" onClick={() => setPayLink({})}>{tr('Send payment link')}</Button>
           <Button variant="primary" icon="check" onClick={openActivate}>{tr('Activate as paid')}</Button>
           {t.status !== 'suspended' && <Button variant="danger" onClick={() => update({ status: 'suspended' }, 'Workspace suspended')}>{tr('Suspend')}</Button>}
         </>} />
@@ -106,6 +109,7 @@ export default function Tenant() {
           { label: 'Due', key: 'd', render: (i) => date(i.due_at) },
           { label: '', key: 'x', className: 'text-end', render: (i) => i.status === 'unpaid' && (
             <span className="inline-flex gap-1">
+              <Button size="sm" icon="link" onClick={() => setPayLink({ invoice: i })}>{tr('Payment link')}</Button>
               <Button size="sm" variant="primary" onClick={() => run(async () => { await post(`/api/admin/invoices/${i.id}/mark-paid`); reload(); }, 'Marked paid, workspace active')}>{tr('Mark paid')}</Button>
               <Button size="sm" variant="ghost" onClick={() => run(async () => { await post(`/api/admin/invoices/${i.id}/void`); reload(); })}>{tr('Void')}</Button>
             </span>
@@ -126,6 +130,7 @@ export default function Tenant() {
         <Field label="Note (optional)"><Input value={form.notes || ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
       </Modal>
       <ResetPassword user={resetUser} onClose={() => setResetUser(null)} />
+      <PaymentLink tenant={payLink ? t : null} invoice={payLink?.invoice} onClose={() => setPayLink(null)} onDone={reload} />
       <Modal open={modal === 'activate'} onClose={() => setModal(null)} title={tr('Activate as paid')}
         footer={<><Button onClick={() => setModal(null)}>{tr('Cancel')}</Button><Button variant="primary" loading={busy} disabled={form.mode === 'until' && !form.until} onClick={() => run(async () => {
           await post(`/api/admin/tenants/${id}/activate`, { planId: +form.planId, interval: form.interval, periods: form.mode === 'periods' ? +form.periods : undefined, until: form.mode === 'until' ? form.until : undefined, amount: form.amount === '' ? 0 : +form.amount, reference: form.reference, sendReceipt: form.sendReceipt });
