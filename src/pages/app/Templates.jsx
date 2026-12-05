@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { del, post, useApi } from '../../lib/api.js';
-import { Button, Confirm, Empty, Field, IconButton, Input, Loading, Modal, PageHeader, Select, StatusBadge, Textarea, cx, useAction } from '../../components/ui.jsx';
+import { Badge, Button, Confirm, Empty, Field, IconButton, Input, Loading, Modal, PageHeader, Select, StatusBadge, Tabs, Textarea, cx, useAction } from '../../components/ui.jsx';
 import { Icon } from '../../components/icons.jsx';
 import { isRtl } from '../../lib/format.js';
-import { useT } from '../../lib/i18n.jsx';
+import { useLang, useT } from '../../lib/i18n.jsx';
 
 // ---------- shared helpers used by inbox, campaigns and automations ----------
 const varCount = (text) => (String(text || '').match(/\{\{\d+\}\}/g) || []).length;
@@ -105,9 +105,26 @@ const LANGS = [
   { value: 'ar', label: 'Arabic' }, { value: 'fr', label: 'French' }, { value: 'hi', label: 'Hindi' }, { value: 'ur', label: 'Urdu' },
 ];
 
-function CreateTemplate({ open, onClose, onCreated }) {
+const BLANK = { name: '', category: 'MARKETING', language: 'en', headerFormat: 'NONE', headerText: '', body: '', footer: '', buttonType: 'NONE', buttons: [{ text: '' }], examples: [] };
+/** A library item → the create form, so it can be edited before submitting. */
+function formFromItem(item) {
+  if (!item) return BLANK;
+  const btns = item.buttons || [];
+  const cta = btns.some((b) => b.type === 'URL' || b.type === 'PHONE_NUMBER');
+  return {
+    ...BLANK, name: item.name, category: ['MARKETING', 'UTILITY', 'AUTHENTICATION'].includes(item.category) ? item.category : 'UTILITY',
+    language: String(item.language || 'en').startsWith('ar') ? 'ar' : item.language === 'en_US' ? 'en_US' : 'en',
+    headerFormat: item.header ? 'TEXT' : 'NONE', headerText: item.header || '', body: item.body || '', footer: item.footer || '',
+    examples: (item.body_params || []).map(String),
+    buttonType: !btns.length ? 'NONE' : cta ? 'CTA' : 'QUICK_REPLY',
+    buttons: btns.length ? btns.filter((b) => (cta ? b.type !== 'QUICK_REPLY' : true)).slice(0, cta ? 2 : 3).map((b) => ({ text: b.text, ...(b.type === 'PHONE_NUMBER' ? { phone: '' } : b.type === 'URL' ? { url: '' } : {}) })) : [{ text: '' }],
+  };
+}
+
+function CreateTemplate({ open, onClose, onCreated, initial }) {
   const tr = useT();
-  const [f, setF] = useState({ name: '', category: 'MARKETING', language: 'en', headerFormat: 'NONE', headerText: '', body: '', footer: '', buttonType: 'NONE', buttons: [{ text: '' }], examples: [] });
+  const [f, setF] = useState(() => formFromItem(initial));
+  useEffect(() => { if (open) setF(formFromItem(initial)); }, [open, initial]);
   const [run, busy] = useAction();
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const vars = varCount(f.body);
@@ -177,11 +194,132 @@ function CreateTemplate({ open, onClose, onCreated }) {
   );
 }
 
+// ---------- template library (browse ready-made templates, like Meta's Template Library) ----------
+const LIB_LANGS = [{ value: '', label: 'All languages' }, { value: 'en', label: 'English' }, { value: 'ar', label: 'Arabic' }];
+
+function TemplateLibrary({ onUse, onCustomize, mine = [] }) {
+  const tr = useT();
+  const { lang } = useLang();
+  const [search, setSearch] = useState('');
+  const [dq, setDq] = useState('');
+  const [topic, setTopic] = useState('');
+  const [language, setLanguage] = useState(lang === 'ar' ? 'ar' : '');
+  useEffect(() => { const t = setTimeout(() => setDq(search), 300); return () => clearTimeout(t); }, [search]);
+  const qs = new URLSearchParams({ ...(dq && { search: dq }), ...(topic && { topic }), ...(language && { language }) }).toString();
+  const { data, loading } = useApi(`/api/app/templates/library${qs ? `?${qs}` : ''}`);
+  const topicName = (id) => { const t = data?.topics?.find((x) => x.id === id); return t ? (lang === 'ar' ? t.ar : t.en) : id ? id.replace(/_/g, ' ').toLowerCase() : ''; };
+  return (
+    <>
+      <div className="bg-white border border-line rounded-lg p-3 mb-4 space-y-3">
+        <div className="flex flex-wrap gap-2">
+          <div className="relative flex-1 min-w-[220px]">
+            <Icon name="search" size={16} className="absolute start-2.5 top-1/2 -translate-y-1/2 text-ink-3" />
+            <input className="field ps-8" placeholder={tr('Search templates, e.g. delivery, payment, appointment')} value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <Select className="!w-44" value={language} onChange={(e) => setLanguage(e.target.value)} options={LIB_LANGS.map((l) => ({ ...l, label: tr(l.label) }))} />
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {[{ id: '' }, ...(data?.topics || [])].map((t) => (
+            <button key={t.id || 'all'} onClick={() => setTopic(t.id)} className={cx('px-3 h-8 rounded-full text-[13px] border', topic === t.id ? 'bg-ink text-white border-ink' : 'border-line text-ink-2 hover:bg-paper')}>
+              {t.id ? (lang === 'ar' ? t.ar : t.en) : tr('All topics')}
+            </button>
+          ))}
+        </div>
+      </div>
+      {data?.source && (
+        <p className="text-[13px] text-ink-3 mb-3 flex items-center gap-1.5">
+          <Icon name="sparkle" size={14} />
+          {data.source === 'meta'
+            ? tr("From Meta's template library. Utility templates used as they are are usually approved right away.")
+            : tr('Ready-made templates you can use as they are or edit. They are sent to Meta for review like any new template.')}
+        </p>
+      )}
+      {data?.notice && <p className="text-[13px] text-warn mb-3">{tr(data.notice)}</p>}
+      {loading && !data ? <Loading /> : !data?.items?.length ? (
+        <div className="bg-white border border-line rounded-lg"><Empty icon="search" title={tr('No templates match')} body="Try another word or topic." /></div>
+      ) : (
+        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {data.items.map((t) => (
+            <article key={`${t.source}-${t.name}-${t.language}`} className="bg-white border border-line rounded-lg flex flex-col">
+              <div className="px-4 pt-3 pb-2">
+                <p className="font-semibold truncate font-mono text-[13px]">{t.name}</p>
+                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                  <Badge tone={t.category === 'MARKETING' ? 'amber' : 'blue'}>{tr(t.category.charAt(0) + t.category.slice(1).toLowerCase())}</Badge>
+                  {t.topic && <Badge>{topicName(t.topic)}</Badge>}
+                  <span className="text-ink-3 text-[12px]">{t.language}</span>
+                  {t.source === 'meta' && <Badge tone="green">Meta</Badge>}
+                  {mine.some((m) => m.name === t.name.replace(/_\d+$/, '') && m.language === t.language) && <Badge tone="green">{tr('Added')}</Badge>}
+                </div>
+              </div>
+              <div className="px-4 pb-3 flex-1"><TemplatePreview template={t} compact /></div>
+              <div className="px-4 pb-4 flex gap-2">
+                <Button variant="primary" size="sm" className="flex-1" onClick={() => onUse(t)}>{tr('Use template')}</Button>
+                {t.source !== 'meta' && <Button size="sm" icon="edit" onClick={() => onCustomize(t)}>{tr('Edit first')}</Button>}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function UseLibraryTemplate({ item, onClose, onDone, onCustomize, mine = [] }) {
+  const tr = useT();
+  const [name, setName] = useState('');
+  const [inputs, setInputs] = useState([]);
+  const [run, busy] = useAction();
+  useEffect(() => {
+    if (!item) return;
+    const base = item.name.replace(/_\d+$/, '');
+    const taken = (n) => mine.some((m) => m.name === n && m.language === item.language);
+    let n = base; let i = 2;
+    while (taken(n)) n = `${base}_${i++}`;
+    setName(n); setInputs((item.buttons || []).map(() => ({})));
+  }, [item]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!item) return null;
+  const needs = (item.buttons || []).map((b, i) => ({ b, i })).filter(({ b }) => b.type === 'URL' || b.type === 'PHONE_NUMBER');
+  const preview = { components: (item.components || []).map((c) => (c.type !== 'BUTTONS' ? c : { ...c, buttons: c.buttons.map((b, i) => ({ ...b, ...(inputs[i]?.url ? { url: inputs[i].url } : {}) })) })) };
+  const submit = () => run(async () => {
+    const t = await post('/api/app/templates/library/use', { source: item.source, libraryName: item.name, language: item.language, name, buttonInputs: inputs });
+    onDone(t);
+  }, item.source === 'meta' ? 'Template added' : 'Template submitted to WhatsApp for review');
+  return (
+    <Modal open={!!item} onClose={onClose} title={tr('Use this template')} width={760}
+      footer={<>
+        {item.source !== 'meta' && <Button className="me-auto" icon="edit" onClick={() => onCustomize(item)}>{tr('Edit first')}</Button>}
+        <Button onClick={onClose}>{tr('Cancel')}</Button>
+        <Button variant="primary" loading={busy} disabled={!name || needs.some(({ b, i }) => !(b.type === 'URL' ? inputs[i]?.url : inputs[i]?.phone_number))} onClick={submit}>{item.source === 'meta' ? tr('Add template') : tr('Submit for review')}</Button>
+      </>}>
+      <div className="grid md:grid-cols-[1fr_320px] gap-6">
+        <div className="space-y-1">
+          <Field label="Template name" hint="Lowercase and underscores"><Input dir="ltr" value={name} onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))} /></Field>
+          {needs.map(({ b, i }) => (
+            <Field key={i} label={b.type === 'URL' ? tr('Website link for "{text}"', { text: b.text }) : tr('Phone number for "{text}"', { text: b.text })}
+              hint={b.type === 'URL' ? tr('Add {{1}} at the end if each customer gets their own link, e.g. https://yourshop.com/orders/{{1}}') : tr('With country code, e.g. +96550000000')}>
+              <Input dir="ltr" placeholder={b.type === 'URL' ? 'https://' : '+965'} value={(b.type === 'URL' ? inputs[i]?.url : inputs[i]?.phone_number) || ''}
+                onChange={(e) => { const x = [...inputs]; x[i] = b.type === 'URL' ? { url: e.target.value } : { phone_number: e.target.value }; setInputs(x); }} />
+            </Field>
+          ))}
+          <p className="text-[13px] text-ink-3 pt-1">{item.source === 'meta'
+            ? tr("Meta's library text can't be changed, only the details above. Fill the {{1}} values when you send it.")
+            : tr('You fill the {{1}}, {{2}} values with customer details when you send it in a campaign or chat.')}</p>
+        </div>
+        <div><p className="text-[13px] font-medium mb-1.5">{tr('Preview')}</p><TemplatePreview template={preview} /></div>
+      </div>
+    </Modal>
+  );
+}
+
 export default function Templates() {
   const tr = useT();
   const { data, loading, reload } = useApi('/api/app/templates');
   const [open, setOpen] = useState(false);
+  const [initial, setInitial] = useState(null);
+  const [tab, setTab] = useState('mine');
+  const [using, setUsing] = useState(null);
   const [filter, setFilter] = useState('ALL');
+  const create = (item = null) => { setUsing(null); setInitial(item); setOpen(true); };
   const [toDelete, setToDelete] = useState(null);
   const [run, busy] = useAction();
   const rows = (data || []).filter((t) => filter === 'ALL' || t.status === filter);
@@ -191,8 +329,10 @@ export default function Templates() {
       <PageHeader title={tr('Templates')} subtitle="Pre-approved messages for campaigns, order updates and restarting conversations after 24 hours."
         actions={<>
           <Button icon="refresh" loading={busy} onClick={() => run(async () => { const r = await post('/api/app/templates/sync'); await reload(); return r; }, 'Synced with WhatsApp')}>{tr('Sync from WhatsApp')}</Button>
-          <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>{tr('New template')}</Button>
+          <Button variant="primary" icon="plus" onClick={() => create()}>{tr('New template')}</Button>
         </>} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'mine', label: 'My templates', count: data?.length }, { value: 'library', label: 'Template library' }]} />
+      {tab === 'library' ? <TemplateLibrary onUse={setUsing} onCustomize={create} mine={data || []} /> : <>
       <div className="flex gap-1 mb-4">
         {['ALL', 'APPROVED', 'PENDING', 'REJECTED'].map((s) => (
           <button key={s} onClick={() => setFilter(s)} className={cx('px-3 py-1 rounded-md text-[13px] font-medium', filter === s ? 'bg-ink text-white' : 'text-ink-3 hover:bg-white')}>
@@ -201,7 +341,7 @@ export default function Templates() {
         ))}
       </div>
       {loading ? <Loading /> : !rows.length ? (
-        <div className="bg-white border border-line rounded-lg"><Empty icon="file" title={tr('No templates yet')} body="Create one here, or sync templates you already made in WhatsApp Manager." action={<Button variant="primary" icon="plus" onClick={() => setOpen(true)}>{tr('New template')}</Button>} /></div>
+        <div className="bg-white border border-line rounded-lg"><Empty icon="file" title={tr('No templates yet')} body="Create one here, or sync templates you already made in WhatsApp Manager." action={<div className="flex flex-wrap justify-center gap-2"><Button icon="search" onClick={() => setTab('library')}>{tr('Browse the template library')}</Button><Button variant="primary" icon="plus" onClick={() => create()}>{tr('New template')}</Button></div>} /></div>
       ) : (
         <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
           {rows.map((t) => (
@@ -219,7 +359,9 @@ export default function Templates() {
           ))}
         </div>
       )}
-      <CreateTemplate open={open} onClose={() => setOpen(false)} onCreated={() => { setOpen(false); reload(); }} />
+      </>}
+      <UseLibraryTemplate mine={data || []} item={using} onClose={() => setUsing(null)} onCustomize={create} onDone={() => { setUsing(null); setTab('mine'); reload(); }} />
+      <CreateTemplate open={open} initial={initial} onClose={() => setOpen(false)} onCreated={() => { setOpen(false); setTab('mine'); reload(); }} />
       <Confirm open={!!toDelete} title={tr('Delete template?')} body={tr('"{name}" will also be deleted from WhatsApp. Campaigns already sent are not affected.', { name: toDelete?.name })}
         busy={busy} onClose={() => setToDelete(null)} onConfirm={() => run(async () => { await del(`/api/app/templates/${toDelete.id}`); setToDelete(null); reload(); }, 'Template deleted')} />
     </>
