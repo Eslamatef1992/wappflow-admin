@@ -4,6 +4,7 @@ import { useSession, useRealtime } from '../lib/session.jsx';
 import { Icon } from './icons.jsx';
 import { Avatar, cx } from './ui.jsx';
 import { date } from '../lib/format.js';
+import { get } from '../lib/api.js';
 import { useT, LangToggle } from '../lib/i18n.jsx';
 
 function Rail({ items, footer, brand, badge }) {
@@ -138,13 +139,25 @@ export function AppShell() {
   );
 }
 
+/** Unread website chats, kept up to date over the socket. */
+function useUnreadChats() {
+  const [n, setN] = useState(0);
+  const load = () => get('/api/admin/chats?status=open').then((r) => setN(r.unread || 0)).catch(() => {});
+  useEffect(() => { load(); }, []);
+  useRealtime((e) => { if (e === 'chat.message' || e === 'chat.status') load(); });
+  useEffect(() => { document.title = n ? `(${n}) WappFlow Admin` : 'WappFlow Admin'; }, [n]);
+  return n;
+}
+
 export function AdminShell() {
   const { config } = useSession();
+  const unread = useUnreadChats();
   const items = [
     { to: '/admin', end: true, icon: 'chart', label: 'Overview' },
     { to: '/admin/tenants', icon: 'building', label: 'Workspaces', match: '/admin/tenants' },
     { to: '/admin/plans', icon: 'card', label: 'Plans' },
     { to: '/admin/invoices', icon: 'receipt', label: 'Invoices' },
+    { to: '/admin/chat', icon: 'chat', label: 'Live chat', badge: unread },
     { to: '/admin/system', icon: 'server', label: 'System' },
     { to: '/admin/account', icon: 'key', label: 'Account' },
   ];

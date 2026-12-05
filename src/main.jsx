@@ -27,6 +27,7 @@ const AdminTenants = lazy(() => import('./pages/admin/Tenants.jsx'));
 const AdminTenant = lazy(() => import('./pages/admin/Tenant.jsx'));
 const AdminPlans = lazy(() => import('./pages/admin/Plans.jsx'));
 const AdminInvoices = lazy(() => import('./pages/admin/Invoices.jsx'));
+const AdminLiveChat = lazy(() => import('./pages/admin/LiveChat.jsx'));
 const AdminSystem = lazy(() => import('./pages/admin/System.jsx'));
 const AdminAccount = lazy(() => import('./pages/admin/Account.jsx'));
 
@@ -84,6 +85,7 @@ createRoot(document.getElementById('root')).render(
               <Route path="tenants/:id" element={<S><AdminTenant /></S>} />
               <Route path="plans" element={<S><AdminPlans /></S>} />
               <Route path="invoices" element={<S><AdminInvoices /></S>} />
+              <Route path="chat" element={<S><AdminLiveChat /></S>} />
               <Route path="system" element={<S><AdminSystem /></S>} />
               <Route path="account" element={<S><AdminAccount /></S>} />
             </Route>
