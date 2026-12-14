@@ -68,7 +68,7 @@ export function Select({ options = [], placeholder, className, ...rest }) {
   return (
     <select {...rest} className={cx('field pe-8', className)}>
       {placeholder !== undefined && <option value="">{t(placeholder)}</option>}
-      {options.map((o) => (typeof o === 'object' ? <option key={o.value} value={o.value}>{t(o.label)}</option> : <option key={o} value={o}>{t(o)}</option>))}
+      {options.map((o) => (typeof o === 'object' ? <option key={o.value} value={o.value} disabled={o.disabled}>{t(o.label)}</option> : <option key={o} value={o}>{t(o)}</option>))}
     </select>
   );
 }
